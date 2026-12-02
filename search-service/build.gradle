@@ -20,6 +20,7 @@ dependencies {
 
 openApiGenerate {
     // Camel registers HTTP endpoints from the specification at startup.
+    cleanupOutput.set(true)
     globalProperties.set([models: "", supportingFiles: "false",
                           modelDocs: "false", modelTests: "false"])
 }

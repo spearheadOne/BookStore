@@ -52,6 +52,17 @@ public class SearchRestRoutes extends RouteBuilder {
 
     rest().openApi("static/openapi.yaml");
 
+    // Preserve the implicit HEAD support previously provided by Spring MVC for GET endpoints.
+    from("platform-http:/api/v1/search/books?httpMethodRestrict=HEAD")
+        .routeId("head-search-book-metadata")
+        .to("direct:searchBookMetadata");
+    from("platform-http:/api/v1/search/books/content?httpMethodRestrict=HEAD")
+        .routeId("head-search-book-content")
+        .to("direct:searchBookContent");
+    from("platform-http:/api/v1/search/catalogs?httpMethodRestrict=HEAD")
+        .routeId("head-search-catalogs")
+        .to("direct:searchCatalogs");
+
     from("direct:searchBookMetadata").routeId("search-book-metadata").process(this::searchMetadata);
     from("direct:searchBookContent").routeId("search-book-content").process(this::searchContent);
     from("direct:searchCatalogs").routeId("search-catalogs").process(this::searchCatalogs);
@@ -158,6 +169,16 @@ public class SearchRestRoutes extends RouteBuilder {
     if (body != null) {
       message.setHeader(Exchange.CONTENT_TYPE, "application/json");
     }
-    message.setBody(body == null ? null : jsonMapper.writeValueAsBytes(body));
+    if (body == null) {
+      message.setBody(null);
+    } else {
+      byte[] json = jsonMapper.writeValueAsBytes(body);
+      if ("HEAD".equals(request(exchange).getMethod())) {
+        message.setHeader(Exchange.CONTENT_LENGTH, json.length);
+        message.setBody(null);
+      } else {
+        message.setBody(json);
+      }
+    }
   }
 }

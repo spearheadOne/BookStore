@@ -27,6 +27,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -49,7 +50,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    classes = {SecurityConfig.class, SecurityConfigTest.WebConfig.class})
+    classes = {SecurityConfig.class, SecurityConfigTest.WebConfig.class},
+    properties = "management.server.port=0")
 class SecurityConfigTest {
 
   private static final String REALM = "security-test";
@@ -218,6 +220,7 @@ class SecurityConfigTest {
           .withStartupTimeout(Duration.ofMinutes(2));
 
   @LocalServerPort private int port;
+  @LocalManagementPort private int managementPort;
 
   private static RestTestClient client;
   private static String token;
@@ -319,8 +322,6 @@ class SecurityConfigTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "/actuator/health",
-        "/actuator/health/readiness",
         "/swagger-ui.html",
         "/swagger-ui/index.html",
         "/v3/api-docs",
@@ -328,8 +329,13 @@ class SecurityConfigTest {
         "/openapi.yaml"
       })
   void publicPathsPassSecurity(String path) {
-    // These handlers are absent; security must allow the request to reach routing.
-    client.get().uri(path).exchange().expectStatus().isNotFound();
+    client.get().uri(path).exchange().expectStatus().isOk();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"/actuator/health", "/actuator/health/readiness"})
+  void healthPathsArePublicOnTheManagementPort(String path) {
+    client.get().uri("http://localhost:" + managementPort + path).exchange().expectStatus().isOk();
   }
 
   @Test
@@ -376,7 +382,7 @@ class SecurityConfigTest {
     rateLimiters.rateLimiter("reads").drainPermissions();
     rateLimiters.rateLimiter("writes").drainPermissions();
 
-    client.get().uri("/openapi.yaml").exchange().expectStatus().isNotFound();
+    client.get().uri("/openapi.yaml").exchange().expectStatus().isOk();
   }
 
   @Test
