@@ -64,6 +64,19 @@ sequenceDiagram
 Search is eventually consistent. An upload can succeed before its content appears in search. Full-text search of scanned
 PDFs requires OCR or an embedded text layer.
 
+### Apache Camel alternative
+
+The experimental `camel-alternative` branch uses Apache Camel's contract-first REST DSL for Search's HTTP API and
+Camel Kafka routes for Search's indexing events. It generates Java DTOs from the existing OpenAPI contract and keeps
+the two service deployments, Avro contracts, and existing infrastructure.
+
+| Area | Current design | Camel alternative |
+|---|---|---|
+| HTTP | Generated Spring MVC interfaces call inbound use-case ports. | Camel's contract-first REST DSL registers endpoints from each service's OpenAPI file and dispatches by `operationId`. OpenAPI Generator produces Java DTOs, and Camel routes call concrete services. |
+| Bookstore | Use cases coordinate jOOQ, Redis, S3, and Kafka through outbound ports. | Keep jOOQ transaction and locking code in Java. Use routes for integration such as publishing Avro events to Kafka. Keep Redis cache policy and S3 object naming in Java. |
+| Search | Kafka listeners decode and dispatch Avro events. Spring Kafka handles retries and dead-letter publishing. | Camel Kafka routes decode and dispatch events to Java beans for Tika extraction and OpenSearch operations. Route error handling defines retries and dead-letter publication. |
+| Testing | Unit tests isolate business logic through ports, with integration tests for adapters. | Unit-test domain rules and services. Test route dispatch and recovery separately, and reuse the API and infrastructure tests to check behavior. |
+
 ### Technology stack
 
 - **Application:** Java 25, Spring Boot 4, Spring Security, Spring Actuator, Resilience4j, Gradle Wrapper.
