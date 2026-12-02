@@ -8,8 +8,8 @@ import org.springframework.stereotype.Component;
 
 @Component
 @RequiredArgsConstructor
-public class IndexAdminRoutes extends RouteBuilder {
-  private final IndexAdminService indexAdminService;
+public class AdminRoutes extends RouteBuilder {
+  private final AdminService adminService;
   private final SearchHttp http;
 
   @Override
@@ -17,12 +17,12 @@ public class IndexAdminRoutes extends RouteBuilder {
     from("direct:createIndexes")
         .routeId("create-search-indexes")
         .routeConfigurationId(SearchApiConfiguration.HTTP_ERRORS)
-        .bean(indexAdminService, "createIndexes")
+        .bean(adminService, "createIndexes")
         .process(exchange -> http.respond(exchange, 201, null));
     from("direct:deleteIndexes")
         .routeId("delete-search-indexes")
         .routeConfigurationId(SearchApiConfiguration.HTTP_ERRORS)
-        .bean(indexAdminService, "deleteIndexes")
+        .bean(adminService, "deleteIndexes")
         .process(exchange -> http.respond(exchange, 204, null));
   }
 }

@@ -3,7 +3,7 @@ package org.abondar.experimental.bookstore.search.support;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.UUID;
-import org.abondar.experimental.bookstore.search.admin.IndexAdminService;
+import org.abondar.experimental.bookstore.search.admin.AdminService;
 import org.abondar.experimental.bookstore.search.config.OpenSearchConfig;
 import org.abondar.experimental.bookstore.search.config.OpenSearchProperties;
 import org.junit.jupiter.api.AfterAll;
@@ -34,7 +34,7 @@ public abstract class OpenSearchTestSupport {
   private static OpenSearchTransport transport;
   protected static OpenSearchClient client;
   protected OpenSearchProperties properties;
-  protected IndexAdminService indexAdmin;
+  protected AdminService adminService;
 
   @BeforeAll
   protected static void connect() {
@@ -53,7 +53,7 @@ public abstract class OpenSearchTestSupport {
   @BeforeEach
   protected void setUpIndexes() {
     properties = properties(endpoint(), "test-" + UUID.randomUUID());
-    indexAdmin = new IndexAdminService(properties, client);
+    adminService = new AdminService(properties, client);
   }
 
   protected static String endpoint() {

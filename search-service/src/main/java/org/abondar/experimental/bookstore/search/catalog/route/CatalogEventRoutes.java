@@ -1,10 +1,9 @@
 package org.abondar.experimental.bookstore.search.catalog.route;
 
 import lombok.RequiredArgsConstructor;
-import org.abondar.experimental.bookstore.search.catalog.CatalogDeletionService;
-import org.abondar.experimental.bookstore.search.catalog.CatalogService;
+import org.abondar.experimental.bookstore.search.catalog.service.CatalogEventService;
 import org.abondar.experimental.bookstore.search.config.TopicProperties;
-import org.abondar.experimental.bookstore.search.route.IndexingEvents;
+import org.abondar.experimental.bookstore.search.route.AvroEventDecoder;
 import org.abondar.experimental.bookstore.search.route.KafkaDelivery;
 import org.abondar.experimental.bookstore.search.route.KafkaRecoveryRoutes;
 import org.apache.camel.builder.RouteBuilder;
@@ -16,8 +15,7 @@ public class CatalogEventRoutes extends RouteBuilder {
   private static final String CATALOG_EVENTS = "direct:applyCatalogEvent";
 
   private final TopicProperties topics;
-  private final CatalogService catalogService;
-  private final CatalogDeletionService catalogDeletion;
+  private final CatalogEventService catalogEventService;
   private final KafkaDelivery kafka;
 
   @Override
@@ -31,16 +29,17 @@ public class CatalogEventRoutes extends RouteBuilder {
     from(CATALOG_EVENTS)
         .routeId("index-catalog-events")
         .routeConfigurationId(KafkaRecoveryRoutes.INDEXING_RETRIES)
-        .process(IndexingEvents::decodeCatalog)
+        .process(CatalogEventMapper.DECODER)
         .choice()
-        .when(IndexingEvents.eventIs("CatalogUpserted"))
+        .when(AvroEventDecoder.eventIs("CatalogUpserted"))
         .process(
-            exchange ->
-                catalogService.upsertCatalog(
-                    IndexingEvents.id(exchange, "catalogId"), IndexingEvents.catalogName(exchange)))
-        .when(IndexingEvents.eventIs("CatalogDeleted"))
+            exchange -> {
+              var catalog = CatalogEventMapper.catalog(exchange);
+              catalogEventService.upsertCatalog(catalog.catalogId(), catalog.name());
+            })
+        .when(AvroEventDecoder.eventIs("CatalogDeleted"))
         .process(
-            exchange -> catalogDeletion.deleteCatalog(IndexingEvents.id(exchange, "catalogId")))
+            exchange -> catalogEventService.deleteCatalog(CatalogEventMapper.catalogId(exchange)))
         .otherwise()
         .throwException(IllegalArgumentException.class, "Unsupported catalog event")
         .end();

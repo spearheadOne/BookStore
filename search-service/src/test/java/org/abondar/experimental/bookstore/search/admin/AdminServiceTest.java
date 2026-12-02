@@ -19,11 +19,11 @@ import org.junit.jupiter.api.Test;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.mapping.Property;
 
-class IndexAdminServiceTest extends OpenSearchTestSupport {
+class AdminServiceTest extends OpenSearchTestSupport {
 
   @Test
   void createsAllConfiguredIndexes() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
     for (var index : properties.getIndexNames()) {
       assertTrue(client.indices().exists(request -> request.index(index)).value());
     }
@@ -31,7 +31,7 @@ class IndexAdminServiceTest extends OpenSearchTestSupport {
 
   @Test
   void createsBookMetadataFieldMappings() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
 
     var fields = mappings(properties.bookMetadataIndex());
 
@@ -45,7 +45,7 @@ class IndexAdminServiceTest extends OpenSearchTestSupport {
 
   @Test
   void createsBookContentFieldMappingsWithFilenameKeywordSubfield() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
 
     var fields = mappings(properties.bookContentIndex());
 
@@ -60,7 +60,7 @@ class IndexAdminServiceTest extends OpenSearchTestSupport {
 
   @Test
   void createsCatalogFieldMappingsWithNameKeywordSubfield() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
 
     var fields = mappings(properties.catalogIndex());
 
@@ -86,7 +86,7 @@ class IndexAdminServiceTest extends OpenSearchTestSupport {
             2,
             2);
 
-    new IndexAdminService(custom, client).createIndexes();
+    new AdminService(custom, client).createIndexes();
 
     for (var index : custom.getIndexNames()) {
       var settings =
@@ -104,7 +104,7 @@ class IndexAdminServiceTest extends OpenSearchTestSupport {
 
   @Test
   void repeatedCreationPreservesExistingDocuments() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
     client.index(
         request ->
             request
@@ -112,7 +112,7 @@ class IndexAdminServiceTest extends OpenSearchTestSupport {
                 .id("book-1")
                 .document(Map.of("title", "Existing book")));
 
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
 
     var book =
         client.get(
@@ -124,7 +124,7 @@ class IndexAdminServiceTest extends OpenSearchTestSupport {
   @Test
   void createsMissingIndexesWhenSomeAlreadyExist() throws IOException {
     client.indices().create(request -> request.index(properties.bookMetadataIndex()));
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
     for (var index : properties.getIndexNames()) {
       assertTrue(client.indices().exists(request -> request.index(index)).value());
     }
@@ -132,12 +132,12 @@ class IndexAdminServiceTest extends OpenSearchTestSupport {
 
   @Test
   void deletesConfiguredIndexesAndPreservesUnrelatedIndex() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
     var unrelated = "unrelated-" + UUID.randomUUID();
     client.indices().create(request -> request.index(unrelated));
 
-    indexAdmin.deleteIndexes();
-    indexAdmin.deleteIndexes();
+    adminService.deleteIndexes();
+    adminService.deleteIndexes();
 
     for (var index : properties.getIndexNames()) {
       assertFalse(client.indices().exists(request -> request.index(index)).value());
@@ -148,14 +148,14 @@ class IndexAdminServiceTest extends OpenSearchTestSupport {
   @Test
   void deletesPartiallyExistingIndexes() throws IOException {
     client.indices().create(request -> request.index(properties.catalogIndex()));
-    indexAdmin.deleteIndexes();
+    adminService.deleteIndexes();
     assertFalse(
         client.indices().exists(request -> request.index(properties.catalogIndex())).value());
   }
 
   @Test
   void creationFailurePreservesOpenSearchCause() {
-    var invalid = new IndexAdminService(properties(endpoint(), "INVALID"), client);
+    var invalid = new AdminService(properties(endpoint(), "INVALID"), client);
     var exception = assertThrows(IndexCreationFailedException.class, invalid::createIndexes);
     assertNotNull(exception.getCause());
     assertTrue(exception.getMessage().contains("INVALID"));
@@ -169,8 +169,7 @@ class IndexAdminServiceTest extends OpenSearchTestSupport {
             new OpenSearchConfig()
                 .openSearchTransport(
                     properties("http://localhost:" + server.getLocalPort(), "unavailable"))) {
-      var unavailable =
-          new IndexAdminService(properties, new OpenSearchClient(unavailableTransport));
+      var unavailable = new AdminService(properties, new OpenSearchClient(unavailableTransport));
       var creation = assertThrows(IndexCreationFailedException.class, unavailable::createIndexes);
       var deletion = assertThrows(IndexDeletionFailedException.class, unavailable::deleteIndexes);
       assertNotNull(creation.getCause());

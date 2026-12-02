@@ -28,11 +28,11 @@ import java.util.concurrent.TimeUnit;
 import org.abondar.experimental.bookstore.events.avro.BookContentAvailable;
 import org.abondar.experimental.bookstore.events.avro.BookContentFormat;
 import org.abondar.experimental.bookstore.events.avro.BookMetadataUpserted;
-import org.abondar.experimental.bookstore.search.book.BookIndexService;
 import org.abondar.experimental.bookstore.search.book.content.BookContentService;
 import org.abondar.experimental.bookstore.search.book.exception.BookContentEventException;
 import org.abondar.experimental.bookstore.search.book.exception.BookMetadataEventException;
 import org.abondar.experimental.bookstore.search.book.route.BookEventRoutes;
+import org.abondar.experimental.bookstore.search.book.service.BookEventService;
 import org.abondar.experimental.bookstore.search.catalog.exception.CatalogEventException;
 import org.abondar.experimental.bookstore.search.config.KafkaConfig;
 import org.abondar.experimental.bookstore.search.config.TopicProperties;
@@ -79,7 +79,7 @@ class KafkaRouteDltTest {
   private DefaultCamelContext camel;
   private Admin admin;
   private KafkaTemplate<String, byte[]> template;
-  private BookIndexService books;
+  private BookEventService books;
   private BookContentService contentIndexer;
   private String topic;
   private String dlt;
@@ -92,7 +92,7 @@ class KafkaRouteDltTest {
     group = "search-test-" + UUID.randomUUID();
     admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
     createTopic(topic);
-    books = mock(BookIndexService.class);
+    books = mock(BookEventService.class);
     contentIndexer = mock(BookContentService.class);
 
     context = new AnnotationConfigApplicationContext();
@@ -127,7 +127,7 @@ class KafkaRouteDltTest {
     context.registerBean(
         TopicProperties.class,
         () -> new TopicProperties(topic, topic + "-catalog", ".DLT", 25L, 3L));
-    context.registerBean(BookIndexService.class, () -> books);
+    context.registerBean(BookEventService.class, () -> books);
     context.registerBean(BookContentService.class, () -> contentIndexer);
     context.register(TestConfig.class);
     context.refresh();

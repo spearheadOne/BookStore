@@ -1,7 +1,7 @@
 package org.abondar.experimental.bookstore.search.book.route;
 
 import lombok.RequiredArgsConstructor;
-import org.abondar.experimental.bookstore.search.book.BookSearchService;
+import org.abondar.experimental.bookstore.search.book.service.BookSearchService;
 import org.abondar.experimental.bookstore.search.route.SearchApiConfiguration;
 import org.abondar.experimental.bookstore.search.route.SearchHttp;
 import org.apache.camel.builder.RouteBuilder;

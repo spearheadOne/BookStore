@@ -1,7 +1,7 @@
 package org.abondar.experimental.bookstore.search.catalog.route;
 
 import lombok.RequiredArgsConstructor;
-import org.abondar.experimental.bookstore.search.catalog.CatalogService;
+import org.abondar.experimental.bookstore.search.catalog.service.CatalogSearchService;
 import org.abondar.experimental.bookstore.search.route.SearchApiConfiguration;
 import org.abondar.experimental.bookstore.search.route.SearchHttp;
 import org.apache.camel.builder.RouteBuilder;
@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class CatalogRestRoutes extends RouteBuilder {
-  private final CatalogService catalogService;
+  private final CatalogSearchService catalogSearchService;
   private final SearchHttp http;
 
   @Override
@@ -23,7 +23,7 @@ public class CatalogRestRoutes extends RouteBuilder {
         .routeId("search-catalogs")
         .routeConfigurationId(SearchApiConfiguration.HTTP_ERRORS)
         .process(http::readCatalogQuery)
-        .bean(catalogService, "searchCatalogs")
+        .bean(catalogSearchService, "searchCatalogs")
         .bean(http, "catalogResults");
   }
 }

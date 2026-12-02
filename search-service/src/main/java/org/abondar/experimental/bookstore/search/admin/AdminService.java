@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class IndexAdminService {
+public class AdminService {
 
   private final OpenSearchProperties properties;
   private final OpenSearchClient client;

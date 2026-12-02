@@ -1,4 +1,4 @@
-package org.abondar.experimental.bookstore.search.book;
+package org.abondar.experimental.bookstore.search.book.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -19,13 +19,13 @@ import org.junit.jupiter.api.Test;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.OpenSearchException;
 
-class BookIndexServiceTest extends OpenSearchTestSupport {
+class BookEventServiceTest extends OpenSearchTestSupport {
 
-  private BookIndexService bookIndex;
+  private BookEventService bookEvents;
 
   @BeforeEach
   void setUpBookAdapter() {
-    bookIndex = new BookIndexService(properties, client);
+    bookEvents = new BookEventService(properties, client);
   }
 
   @Test
@@ -33,7 +33,7 @@ class BookIndexServiceTest extends OpenSearchTestSupport {
     var book = metadata("Description", null);
 
     var failure =
-        assertThrows(BookMetadataEventException.class, () -> bookIndex.upsertBookMetadata(book));
+        assertThrows(BookMetadataEventException.class, () -> bookEvents.upsertBookMetadata(book));
 
     assertEquals(404, ((OpenSearchException) failure.getCause()).status());
     assertFalse(
@@ -42,34 +42,34 @@ class BookIndexServiceTest extends OpenSearchTestSupport {
 
   @Test
   void savesAndFindsBookMetadata() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
     var book = metadata("Description", UUID.randomUUID().toString());
 
-    bookIndex.upsertBookMetadata(book);
+    bookEvents.upsertBookMetadata(book);
 
     assertEquals(book, findMetadata(book.bookId()));
   }
 
   @Test
   void replacesExistingMetadataAndClearsOptionalFields() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
     var original = metadata("Original description", UUID.randomUUID().toString());
-    bookIndex.upsertBookMetadata(original);
+    bookEvents.upsertBookMetadata(original);
     var updated =
         new BookMetadataDocument(original.bookId(), "9780134685991", "Updated title", null, null);
 
-    bookIndex.upsertBookMetadata(updated);
+    bookEvents.upsertBookMetadata(updated);
 
     assertEquals(updated, findMetadata(original.bookId()));
   }
 
   @Test
   void duplicateUpsertKeepsOneDocument() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
     var book = metadata(null, null);
 
-    bookIndex.upsertBookMetadata(book);
-    bookIndex.upsertBookMetadata(book);
+    bookEvents.upsertBookMetadata(book);
+    bookEvents.upsertBookMetadata(book);
 
     client.indices().refresh(request -> request.index(properties.bookMetadataIndex()));
     assertEquals(
@@ -79,14 +79,14 @@ class BookIndexServiceTest extends OpenSearchTestSupport {
 
   @Test
   void deletesBookMetadataAndAllowsRepeatedDeletion() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
     var book = metadata(null, null);
     var other = metadata("Keep this book", null);
-    bookIndex.upsertBookMetadata(book);
-    bookIndex.upsertBookMetadata(other);
+    bookEvents.upsertBookMetadata(book);
+    bookEvents.upsertBookMetadata(other);
 
-    bookIndex.deleteBook(book.bookId());
-    bookIndex.deleteBook(book.bookId());
+    bookEvents.deleteBook(book.bookId());
+    bookEvents.deleteBook(book.bookId());
 
     assertFalse(
         client
@@ -100,19 +100,20 @@ class BookIndexServiceTest extends OpenSearchTestSupport {
   @Test
   void missingIndexDeletionRemainsAnError() {
     assertThrows(
-        BookMetadataEventException.class, () -> bookIndex.deleteBook(UUID.randomUUID().toString()));
+        BookMetadataEventException.class,
+        () -> bookEvents.deleteBook(UUID.randomUUID().toString()));
   }
 
   @Test
   void unlinkCatalogClearsOnlyMatchingAssociationsAndPreservesDocuments() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
     var catalogId = UUID.randomUUID().toString();
     var first = metadata("First description", catalogId);
     var second = metadata("Second description", catalogId);
     var other = metadata("Other catalog", UUID.randomUUID().toString());
     var unassigned = metadata("No catalog", null);
     for (var book : java.util.List.of(first, second, other, unassigned)) {
-      bookIndex.upsertBookMetadata(book);
+      bookEvents.upsertBookMetadata(book);
     }
     var contentId = first.bookId() + ":pdf";
     client.index(
@@ -125,8 +126,8 @@ class BookIndexServiceTest extends OpenSearchTestSupport {
                         "bookId", first.bookId(), "format", "pdf", "content", "Keep content")));
     client.indices().refresh(request -> request.index(properties.bookMetadataIndex()));
 
-    bookIndex.unlinkCatalogId(catalogId);
-    bookIndex.unlinkCatalogId(catalogId);
+    bookEvents.unlinkCatalogId(catalogId);
+    bookEvents.unlinkCatalogId(catalogId);
 
     for (var book : java.util.List.of(first, second)) {
       assertEquals(
@@ -146,24 +147,24 @@ class BookIndexServiceTest extends OpenSearchTestSupport {
 
   @Test
   void unlinkUnknownCatalogPreservesAllMetadata() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
     var book = metadata("Description", UUID.randomUUID().toString());
-    bookIndex.upsertBookMetadata(book);
+    bookEvents.upsertBookMetadata(book);
     client.indices().refresh(request -> request.index(properties.bookMetadataIndex()));
 
-    bookIndex.unlinkCatalogId(UUID.randomUUID().toString());
+    bookEvents.unlinkCatalogId(UUID.randomUUID().toString());
 
     assertEquals(book, findMetadata(book.bookId()));
   }
 
   @Test
   void unlinkSeesImmediatelyPrecedingMetadataUpsert() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
     var catalogId = UUID.randomUUID().toString();
     var book = metadata("Description", catalogId);
-    bookIndex.upsertBookMetadata(book);
+    bookEvents.upsertBookMetadata(book);
 
-    bookIndex.unlinkCatalogId(catalogId);
+    bookEvents.unlinkCatalogId(catalogId);
 
     assertEquals(
         new BookMetadataDocument(
@@ -173,12 +174,12 @@ class BookIndexServiceTest extends OpenSearchTestSupport {
 
   @Test
   void differentFormatsHaveIndependentContentDocuments() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
     var id = UUID.randomUUID().toString();
     var pdf = new BookContentDocument(id, "pdf", "book.pdf", "PDF text");
     var rtf = new BookContentDocument(id, "rtf", "book.rtf", "RTF text");
-    bookIndex.upsertBookContent(pdf);
-    bookIndex.upsertBookContent(rtf);
+    bookEvents.upsertBookContent(pdf);
+    bookEvents.upsertBookContent(rtf);
 
     assertEquals(pdf, findContent(id, "pdf"));
     assertEquals(rtf, findContent(id, "rtf"));
@@ -193,17 +194,17 @@ class BookIndexServiceTest extends OpenSearchTestSupport {
 
   @Test
   void contentReplacementPreservesOtherFormatsAndMetadata() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
     var book = metadata("Description", null);
-    bookIndex.upsertBookMetadata(book);
+    bookEvents.upsertBookMetadata(book);
     var epub = new BookContentDocument(book.bookId(), "epub", "book.epub", "EPUB text");
-    bookIndex.upsertBookContent(epub);
-    bookIndex.upsertBookContent(
+    bookEvents.upsertBookContent(epub);
+    bookEvents.upsertBookContent(
         new BookContentDocument(book.bookId(), "pdf", "old.pdf", "Old text"));
     var replacement = new BookContentDocument(book.bookId(), "pdf", "new.pdf", "New text");
 
-    bookIndex.upsertBookContent(replacement);
-    bookIndex.upsertBookContent(replacement);
+    bookEvents.upsertBookContent(replacement);
+    bookEvents.upsertBookContent(replacement);
 
     assertEquals(replacement, findContent(book.bookId(), "pdf"));
     assertEquals(epub, findContent(book.bookId(), "epub"));
@@ -214,20 +215,20 @@ class BookIndexServiceTest extends OpenSearchTestSupport {
 
   @Test
   void bookDeletionRemovesEveryFormatAndPreservesOtherBooks() throws IOException {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
     var book = metadata("Delete", null);
     var other = metadata("Keep", null);
-    bookIndex.upsertBookMetadata(book);
-    bookIndex.upsertBookMetadata(other);
+    bookEvents.upsertBookMetadata(book);
+    bookEvents.upsertBookMetadata(other);
     for (var format : java.util.List.of("pdf", "rtf", "epub")) {
-      bookIndex.upsertBookContent(
+      bookEvents.upsertBookContent(
           new BookContentDocument(book.bookId(), format, "book." + format, "Deleted text"));
-      bookIndex.upsertBookContent(
+      bookEvents.upsertBookContent(
           new BookContentDocument(other.bookId(), format, "other." + format, "Keep text"));
     }
 
-    bookIndex.deleteBook(book.bookId());
-    bookIndex.deleteBook(book.bookId());
+    bookEvents.deleteBook(book.bookId());
+    bookEvents.deleteBook(book.bookId());
 
     for (var format : java.util.List.of("pdf", "rtf", "epub")) {
       assertFalse(
@@ -265,7 +266,7 @@ class BookIndexServiceTest extends OpenSearchTestSupport {
                 .openSearchTransport(
                     properties("http://localhost:" + server.getLocalPort(), "unavailable"))) {
       var unavailable =
-          new BookIndexService(properties, new OpenSearchClient(unavailableTransport));
+          new BookEventService(properties, new OpenSearchClient(unavailableTransport));
       var book = metadata(null, null);
 
       var upsert =

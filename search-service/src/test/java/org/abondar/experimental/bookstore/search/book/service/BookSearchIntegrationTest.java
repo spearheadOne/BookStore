@@ -1,4 +1,4 @@
-package org.abondar.experimental.bookstore.search.book;
+package org.abondar.experimental.bookstore.search.book.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,13 +17,13 @@ import org.junit.jupiter.api.Test;
 
 class BookSearchIntegrationTest extends OpenSearchTestSupport {
   private BookSearchService bookSearch;
-  private BookIndexService bookIndex;
+  private BookEventService bookEvents;
 
   @BeforeEach
   void setUpSearch() {
-    indexAdmin.createIndexes();
+    adminService.createIndexes();
     bookSearch = new BookSearchService(properties, client);
-    bookIndex = new BookIndexService(properties, client);
+    bookEvents = new BookEventService(properties, client);
   }
 
   @Test
@@ -38,7 +38,7 @@ class BookSearchIntegrationTest extends OpenSearchTestSupport {
     var other =
         new BookMetadataDocument(
             UUID.randomUUID().toString(), "9780321349606", "Other", null, null);
-    for (var book : List.of(title, description, other)) bookIndex.upsertBookMetadata(book);
+    for (var book : List.of(title, description, other)) bookEvents.upsertBookMetadata(book);
     refresh();
     client.indices().delete(request -> request.index(properties.bookContentIndex()));
 
@@ -67,13 +67,13 @@ class BookSearchIntegrationTest extends OpenSearchTestSupport {
             UUID.randomUUID().toString());
     var titleOnly =
         new BookMetadataDocument(UUID.randomUUID().toString(), "9780134685991", "Java", null, null);
-    bookIndex.upsertBookMetadata(book);
-    bookIndex.upsertBookMetadata(titleOnly);
-    bookIndex.upsertBookContent(
+    bookEvents.upsertBookMetadata(book);
+    bookEvents.upsertBookMetadata(titleOnly);
+    bookEvents.upsertBookContent(
         new BookContentDocument(book.bookId(), "pdf", "Book.pdf", "Java examples"));
-    bookIndex.upsertBookContent(
+    bookEvents.upsertBookContent(
         new BookContentDocument(book.bookId(), "epub", "Book.epub", "Java examples"));
-    bookIndex.upsertBookContent(
+    bookEvents.upsertBookContent(
         new BookContentDocument(titleOnly.bookId(), "pdf", "Other.pdf", "Kotlin examples"));
     refresh();
 

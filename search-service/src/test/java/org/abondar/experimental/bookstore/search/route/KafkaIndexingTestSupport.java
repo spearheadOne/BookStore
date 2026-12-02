@@ -14,15 +14,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
-import org.abondar.experimental.bookstore.search.admin.IndexAdminService;
-import org.abondar.experimental.bookstore.search.book.BookIndexService;
+import org.abondar.experimental.bookstore.search.admin.AdminService;
 import org.abondar.experimental.bookstore.search.book.content.BookContentParser;
 import org.abondar.experimental.bookstore.search.book.content.BookContentService;
 import org.abondar.experimental.bookstore.search.book.content.S3BookContent;
 import org.abondar.experimental.bookstore.search.book.route.BookEventRoutes;
-import org.abondar.experimental.bookstore.search.catalog.CatalogDeletionService;
-import org.abondar.experimental.bookstore.search.catalog.CatalogService;
+import org.abondar.experimental.bookstore.search.book.service.BookEventService;
 import org.abondar.experimental.bookstore.search.catalog.route.CatalogEventRoutes;
+import org.abondar.experimental.bookstore.search.catalog.service.CatalogEventService;
 import org.abondar.experimental.bookstore.search.config.BookContentProperties;
 import org.abondar.experimental.bookstore.search.config.KafkaConfig;
 import org.abondar.experimental.bookstore.search.config.OpenSearchConfig;
@@ -151,7 +150,7 @@ public abstract class KafkaIndexingTestSupport {
         });
     context.register(TestConfig.class);
     context.refresh();
-    context.getBean(IndexAdminService.class).createIndexes();
+    context.getBean(AdminService.class).createIndexes();
     client = context.getBean(OpenSearchClient.class);
     @SuppressWarnings("unchecked")
     var producer = (KafkaTemplate<String, byte[]>) context.getBean(KafkaTemplate.class);
@@ -214,10 +213,9 @@ public abstract class KafkaIndexingTestSupport {
     OpenSearchConfig.class,
     BookContentService.class,
     BookContentParser.class,
-    IndexAdminService.class,
-    BookIndexService.class,
-    CatalogService.class,
-    CatalogDeletionService.class
+    AdminService.class,
+    BookEventService.class,
+    CatalogEventService.class
   })
   @ImportAutoConfiguration(KafkaAutoConfiguration.class)
   static class TestConfig {}

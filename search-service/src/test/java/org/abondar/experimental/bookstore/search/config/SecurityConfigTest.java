@@ -12,12 +12,12 @@ import io.github.resilience4j.ratelimiter.RateLimiterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
-import org.abondar.experimental.bookstore.search.admin.IndexAdminRoutes;
-import org.abondar.experimental.bookstore.search.admin.IndexAdminService;
-import org.abondar.experimental.bookstore.search.book.BookSearchService;
+import org.abondar.experimental.bookstore.search.admin.AdminRoutes;
+import org.abondar.experimental.bookstore.search.admin.AdminService;
 import org.abondar.experimental.bookstore.search.book.route.BookRestRoutes;
-import org.abondar.experimental.bookstore.search.catalog.CatalogService;
+import org.abondar.experimental.bookstore.search.book.service.BookSearchService;
 import org.abondar.experimental.bookstore.search.catalog.route.CatalogRestRoutes;
+import org.abondar.experimental.bookstore.search.catalog.service.CatalogSearchService;
 import org.abondar.experimental.bookstore.search.route.SearchApiConfiguration;
 import org.abondar.experimental.bookstore.search.route.SearchHttp;
 import org.junit.jupiter.api.BeforeAll;
@@ -231,8 +231,8 @@ class SecurityConfigTest {
   private static String wrongClientRoleToken;
   private static String wrongIssuerToken;
   @MockitoBean private BookSearchService bookSearch;
-  @MockitoBean private CatalogService catalogs;
-  @MockitoBean private IndexAdminService indexOperations;
+  @MockitoBean private CatalogSearchService catalogs;
+  @MockitoBean private AdminService indexOperations;
   private static final AtomicLong limiterTime = new AtomicLong();
 
   @Autowired private RateLimiterRegistry rateLimiters;
@@ -516,7 +516,7 @@ class SecurityConfigTest {
     SearchHttp.class,
     BookRestRoutes.class,
     CatalogRestRoutes.class,
-    IndexAdminRoutes.class
+    AdminRoutes.class
   })
   static class WebConfig {
 

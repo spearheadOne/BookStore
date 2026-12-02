@@ -4,12 +4,12 @@ import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Map;
-import org.abondar.experimental.bookstore.search.admin.IndexAdminRoutes;
-import org.abondar.experimental.bookstore.search.admin.IndexAdminService;
-import org.abondar.experimental.bookstore.search.book.BookSearchService;
+import org.abondar.experimental.bookstore.search.admin.AdminRoutes;
+import org.abondar.experimental.bookstore.search.admin.AdminService;
 import org.abondar.experimental.bookstore.search.book.route.BookRestRoutes;
-import org.abondar.experimental.bookstore.search.catalog.CatalogService;
+import org.abondar.experimental.bookstore.search.book.service.BookSearchService;
 import org.abondar.experimental.bookstore.search.catalog.route.CatalogRestRoutes;
+import org.abondar.experimental.bookstore.search.catalog.service.CatalogSearchService;
 import org.abondar.experimental.bookstore.search.config.SecurityConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -30,8 +30,8 @@ public abstract class SearchRestTest {
   @LocalServerPort private int port;
   @MockitoBean private JwtDecoder jwtDecoder;
   @MockitoBean protected BookSearchService books;
-  @MockitoBean protected CatalogService catalogs;
-  @MockitoBean protected IndexAdminService indexes;
+  @MockitoBean protected CatalogSearchService catalogs;
+  @MockitoBean protected AdminService indexes;
   protected RestTestClient client;
 
   @BeforeEach
@@ -63,7 +63,7 @@ public abstract class SearchRestTest {
     SearchHttp.class,
     BookRestRoutes.class,
     CatalogRestRoutes.class,
-    IndexAdminRoutes.class
+    AdminRoutes.class
   })
   static class WebConfig {}
 }

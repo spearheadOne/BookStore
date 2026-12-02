@@ -1,8 +1,9 @@
-package org.abondar.experimental.bookstore.search.catalog;
+package org.abondar.experimental.bookstore.search.catalog.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,8 +13,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import org.abondar.experimental.bookstore.search.book.BookIndexService;
 import org.abondar.experimental.bookstore.search.book.model.BookMetadataDocument;
+import org.abondar.experimental.bookstore.search.book.service.BookEventService;
+import org.abondar.experimental.bookstore.search.catalog.CatalogDocument;
+import org.abondar.experimental.bookstore.search.catalog.CatalogSearchQuery;
 import org.abondar.experimental.bookstore.search.catalog.exception.CatalogEventException;
 import org.abondar.experimental.bookstore.search.catalog.exception.CatalogSearchException;
 import org.abondar.experimental.bookstore.search.config.OpenSearchConfig;
@@ -23,21 +26,24 @@ import org.junit.jupiter.api.Test;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.OpenSearchException;
 
-class CatalogServiceTest extends OpenSearchTestSupport {
+class CatalogSearchAndEventsTest extends OpenSearchTestSupport {
 
-  private CatalogService adapter;
+  private CatalogSearchService catalogSearch;
+  private CatalogEventService catalogEvents;
 
   @BeforeEach
-  void setUpCatalogAdapter() {
-    adapter = new CatalogService(properties, client);
-    indexAdmin.createIndexes();
+  void setUpCatalogServices() {
+    catalogSearch = new CatalogSearchService(properties, client);
+    catalogEvents =
+        new CatalogEventService(properties, client, new BookEventService(properties, client));
+    adminService.createIndexes();
   }
 
   @Test
   void upsertsStructuredCatalogDocument() throws IOException {
     var id = UUID.randomUUID().toString();
 
-    adapter.upsertCatalog(id, "Science Fiction");
+    catalogEvents.upsertCatalog(id, "Science Fiction");
 
     assertEquals(Map.of("catalogId", id, "name", "Science Fiction"), findCatalog(id));
   }
@@ -45,10 +51,10 @@ class CatalogServiceTest extends OpenSearchTestSupport {
   @Test
   void replacesCatalogNameWithoutCreatingDuplicateDocuments() throws IOException {
     var id = UUID.randomUUID().toString();
-    adapter.upsertCatalog(id, "Original name");
+    catalogEvents.upsertCatalog(id, "Original name");
 
-    adapter.upsertCatalog(id, "Updated name");
-    adapter.upsertCatalog(id, "Updated name");
+    catalogEvents.upsertCatalog(id, "Updated name");
+    catalogEvents.upsertCatalog(id, "Updated name");
 
     client.indices().refresh(request -> request.index(properties.catalogIndex()));
     assertEquals(1L, client.count(request -> request.index(properties.catalogIndex())).count());
@@ -58,8 +64,8 @@ class CatalogServiceTest extends OpenSearchTestSupport {
   @Test
   void deletingMissingCatalogCanBeRepeated() throws IOException {
     var id = UUID.randomUUID().toString();
-    adapter.deleteCatalog(id);
-    adapter.deleteCatalog(id);
+    catalogEvents.deleteCatalog(id);
+    catalogEvents.deleteCatalog(id);
     assertFalse(
         client.get(request -> request.index(properties.catalogIndex()).id(id), Map.class).found());
   }
@@ -68,24 +74,24 @@ class CatalogServiceTest extends OpenSearchTestSupport {
   void repeatedDeletionPreservesBooksAndOtherCatalogs() throws IOException {
     var id = UUID.randomUUID().toString();
     var other = UUID.randomUUID().toString();
-    adapter.upsertCatalog(id, "Delete this");
-    adapter.upsertCatalog(other, "Keep this");
+    catalogEvents.upsertCatalog(id, "Delete this");
+    catalogEvents.upsertCatalog(other, "Keep this");
     var book =
         new BookMetadataDocument(UUID.randomUUID().toString(), "0306406152", "Book", null, id);
-    new BookIndexService(properties, client).upsertBookMetadata(book);
+    new BookEventService(properties, client).upsertBookMetadata(book);
 
-    adapter.deleteCatalog(id);
-    adapter.deleteCatalog(id);
+    catalogEvents.deleteCatalog(id);
+    catalogEvents.deleteCatalog(id);
 
     assertFalse(
         client.get(request -> request.index(properties.catalogIndex()).id(id), Map.class).found());
     assertEquals("Keep this", findCatalog(other).get("name"));
-    assertTrue(
-        client
-            .get(
-                request -> request.index(properties.bookMetadataIndex()).id(book.bookId()),
-                BookMetadataDocument.class)
-            .found());
+    var survivingBook =
+        client.get(
+            request -> request.index(properties.bookMetadataIndex()).id(book.bookId()),
+            BookMetadataDocument.class);
+    assertTrue(survivingBook.found());
+    assertNull(survivingBook.source().catalogId());
   }
 
   @Test
@@ -95,20 +101,24 @@ class CatalogServiceTest extends OpenSearchTestSupport {
             new OpenSearchConfig()
                 .openSearchTransport(
                     properties("http://localhost:" + server.getLocalPort(), "unavailable"))) {
-      var unavailable = new CatalogService(properties, new OpenSearchClient(unavailableTransport));
+      var unavailableClient = new OpenSearchClient(unavailableTransport);
+      var unavailableEvents =
+          new CatalogEventService(
+              properties, unavailableClient, new BookEventService(properties, unavailableClient));
+      var unavailableSearch = new CatalogSearchService(properties, unavailableClient);
 
       var upsert =
           assertThrows(
-              CatalogEventException.class, () -> unavailable.upsertCatalog("id", "Catalog"));
+              CatalogEventException.class, () -> unavailableEvents.upsertCatalog("id", "Catalog"));
       var deletion =
-          assertThrows(CatalogEventException.class, () -> unavailable.deleteCatalog("id"));
+          assertThrows(CatalogEventException.class, () -> unavailableEvents.deleteCatalog("id"));
 
       assertNotNull(upsert.getCause());
       assertNotNull(deletion.getCause());
       var search =
           assertThrows(
               CatalogSearchException.class,
-              () -> unavailable.searchCatalogs(new CatalogSearchQuery(null, "Science", 20)));
+              () -> unavailableSearch.searchCatalogs(new CatalogSearchQuery(null, "Science", 20)));
       assertNotNull(search.getCause());
     }
   }
@@ -120,11 +130,11 @@ class CatalogServiceTest extends OpenSearchTestSupport {
     saveCatalog("Cooking");
     refreshCatalogs();
 
-    var results = adapter.searchCatalogs(new CatalogSearchQuery(null, "FICTION", 20));
+    var results = catalogSearch.searchCatalogs(new CatalogSearchQuery(null, "FICTION", 20));
 
     assertEquals(Set.of(science, historical), Set.copyOf(results));
     assertEquals(2, results.size());
-    assertTrue(adapter.searchCatalogs(new CatalogSearchQuery(null, "Fict", 20)).isEmpty());
+    assertTrue(catalogSearch.searchCatalogs(new CatalogSearchQuery(null, "Fict", 20)).isEmpty());
   }
 
   @Test
@@ -135,12 +145,12 @@ class CatalogServiceTest extends OpenSearchTestSupport {
 
     assertEquals(
         List.of(science),
-        adapter.searchCatalogs(new CatalogSearchQuery(science.catalogId(), null, 20)));
+        catalogSearch.searchCatalogs(new CatalogSearchQuery(science.catalogId(), null, 20)));
     assertEquals(
         List.of(science),
-        adapter.searchCatalogs(new CatalogSearchQuery(science.catalogId(), "fiction", 20)));
+        catalogSearch.searchCatalogs(new CatalogSearchQuery(science.catalogId(), "fiction", 20)));
     assertTrue(
-        adapter
+        catalogSearch
             .searchCatalogs(new CatalogSearchQuery(science.catalogId(), "Cooking", 20))
             .isEmpty());
   }
@@ -151,10 +161,11 @@ class CatalogServiceTest extends OpenSearchTestSupport {
     refreshCatalogs();
 
     assertTrue(
-        adapter
+        catalogSearch
             .searchCatalogs(new CatalogSearchQuery(UUID.randomUUID().toString(), null, 20))
             .isEmpty());
-    assertTrue(adapter.searchCatalogs(new CatalogSearchQuery(null, "missingword", 20)).isEmpty());
+    assertTrue(
+        catalogSearch.searchCatalogs(new CatalogSearchQuery(null, "missingword", 20)).isEmpty());
   }
 
   @Test
@@ -164,8 +175,9 @@ class CatalogServiceTest extends OpenSearchTestSupport {
     }
     refreshCatalogs();
 
-    assertEquals(15, adapter.searchCatalogs(new CatalogSearchQuery(null, null, 15)).size());
-    assertEquals(1, adapter.searchCatalogs(new CatalogSearchQuery(null, "Science", 1)).size());
+    assertEquals(15, catalogSearch.searchCatalogs(new CatalogSearchQuery(null, null, 15)).size());
+    assertEquals(
+        1, catalogSearch.searchCatalogs(new CatalogSearchQuery(null, "Science", 1)).size());
   }
 
   @Test
@@ -175,14 +187,14 @@ class CatalogServiceTest extends OpenSearchTestSupport {
     var failure =
         assertThrows(
             CatalogSearchException.class,
-            () -> adapter.searchCatalogs(new CatalogSearchQuery(null, null, 20)));
+            () -> catalogSearch.searchCatalogs(new CatalogSearchQuery(null, null, 20)));
 
     assertEquals(404, ((OpenSearchException) failure.getCause()).status());
   }
 
   private CatalogDocument saveCatalog(String name) {
     var document = new CatalogDocument(UUID.randomUUID().toString(), name);
-    adapter.upsertCatalog(document.catalogId(), document.name());
+    catalogEvents.upsertCatalog(document.catalogId(), document.name());
     return document;
   }
 

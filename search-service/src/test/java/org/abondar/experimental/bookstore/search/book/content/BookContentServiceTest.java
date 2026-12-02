@@ -9,11 +9,11 @@ import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.io.InputStream;
-import org.abondar.experimental.bookstore.search.book.BookIndexService;
 import org.abondar.experimental.bookstore.search.book.exception.BookContentEventException;
 import org.abondar.experimental.bookstore.search.book.exception.BookMetadataEventException;
 import org.abondar.experimental.bookstore.search.book.model.BookContent;
 import org.abondar.experimental.bookstore.search.book.model.BookContentDocument;
+import org.abondar.experimental.bookstore.search.book.service.BookEventService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -23,7 +23,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class BookContentServiceTest {
 
-  @Mock private BookIndexService bookIndexService;
+  @Mock private BookEventService bookEventService;
   @Mock private S3BookContent storage;
   @Mock private BookContentParser parser;
   @Mock private InputStream stream;
@@ -40,7 +40,7 @@ class BookContentServiceTest {
 
     service.upsertBookContent(content);
 
-    verify(bookIndexService).upsertBookContent(document);
+    verify(bookEventService).upsertBookContent(document);
     verify(stream).close();
   }
 
@@ -55,7 +55,7 @@ class BookContentServiceTest {
         assertThrows(BookContentEventException.class, () -> service.upsertBookContent(content)));
 
     verify(stream).close();
-    verifyNoInteractions(bookIndexService);
+    verifyNoInteractions(bookEventService);
   }
 
   @Test
@@ -64,7 +64,7 @@ class BookContentServiceTest {
     var failure = new BookMetadataEventException("OpenSearch unavailable");
     when(storage.downloadBookContent(content)).thenReturn(stream);
     when(parser.parse(content, stream)).thenReturn(document);
-    doThrow(failure).when(bookIndexService).upsertBookContent(document);
+    doThrow(failure).when(bookEventService).upsertBookContent(document);
 
     assertSame(
         failure,

@@ -1,4 +1,4 @@
-package org.abondar.experimental.bookstore.search.book;
+package org.abondar.experimental.bookstore.search.book.service;
 
 import java.io.IOException;
 import java.util.List;

@@ -11,7 +11,7 @@ import org.abondar.experimental.bookstore.search.route.SearchRestTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 
-class IndexAdminRestTest extends SearchRestTest {
+class AdminRestTest extends SearchRestTest {
   private static final String PATH = "/internal/api/v1/indexes";
 
   @Test
