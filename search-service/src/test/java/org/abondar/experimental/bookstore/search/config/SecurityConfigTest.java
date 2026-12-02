@@ -1,7 +1,8 @@
 package org.abondar.experimental.bookstore.search.config;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -10,15 +11,15 @@ import io.github.resilience4j.ratelimiter.RateLimiterConfig;
 import io.github.resilience4j.ratelimiter.RateLimiterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import org.abondar.experimental.bookstore.search.adapter.in.rest.SearchRestRoutes;
-import org.abondar.experimental.bookstore.search.book.application.port.in.SearchBookContentUseCase;
-import org.abondar.experimental.bookstore.search.book.application.port.in.SearchBookMetadataUseCase;
-import org.abondar.experimental.bookstore.search.catalog.application.port.in.SearchCatalogUseCase;
-import org.abondar.experimental.bookstore.search.index.application.port.in.CreateIndexUseCase;
-import org.abondar.experimental.bookstore.search.index.application.port.in.DeleteIndexUseCase;
+import org.abondar.experimental.bookstore.search.admin.IndexAdminRoutes;
+import org.abondar.experimental.bookstore.search.admin.IndexAdminService;
+import org.abondar.experimental.bookstore.search.book.BookSearchService;
+import org.abondar.experimental.bookstore.search.book.route.BookRestRoutes;
+import org.abondar.experimental.bookstore.search.catalog.CatalogService;
+import org.abondar.experimental.bookstore.search.catalog.route.CatalogRestRoutes;
+import org.abondar.experimental.bookstore.search.route.SearchApiConfiguration;
+import org.abondar.experimental.bookstore.search.route.SearchHttp;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +39,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
@@ -228,7 +230,9 @@ class SecurityConfigTest {
   private static String wrongAudienceToken;
   private static String wrongClientRoleToken;
   private static String wrongIssuerToken;
-  @Autowired private IndexOperations indexOperations;
+  @MockitoBean private BookSearchService bookSearch;
+  @MockitoBean private CatalogService catalogs;
+  @MockitoBean private IndexAdminService indexOperations;
   private static final AtomicLong limiterTime = new AtomicLong();
 
   @Autowired private RateLimiterRegistry rateLimiters;
@@ -280,8 +284,6 @@ class SecurityConfigTest {
   @BeforeEach
   void setUp() {
     limiterTime.addAndGet(Duration.ofSeconds(1).toNanos());
-    indexOperations.creates.set(0);
-    indexOperations.deletes.set(0);
     if (client == null) {
       client = RestTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
     }
@@ -417,8 +419,8 @@ class SecurityConfigTest {
         .exchange()
         .expectStatus()
         .isUnauthorized();
-    assertEquals(0, indexOperations.creates.get());
-    assertEquals(0, indexOperations.deletes.get());
+    verify(indexOperations, never()).createIndexes();
+    verify(indexOperations, never()).deleteIndexes();
   }
 
   @ParameterizedTest
@@ -427,8 +429,8 @@ class SecurityConfigTest {
     authenticatedRequest(HttpMethod.valueOf(method), "/internal/api/v1/indexes", token)
         .expectStatus()
         .isForbidden();
-    assertEquals(0, indexOperations.creates.get());
-    assertEquals(0, indexOperations.deletes.get());
+    verify(indexOperations, never()).createIndexes();
+    verify(indexOperations, never()).deleteIndexes();
   }
 
   @Test
@@ -439,8 +441,8 @@ class SecurityConfigTest {
     authenticatedRequest(HttpMethod.DELETE, "/internal/api/v1/indexes", adminToken)
         .expectStatus()
         .isNoContent();
-    assertEquals(1, indexOperations.creates.get());
-    assertEquals(1, indexOperations.deletes.get());
+    verify(indexOperations).createIndexes();
+    verify(indexOperations).deleteIndexes();
   }
 
   @Test
@@ -451,7 +453,7 @@ class SecurityConfigTest {
     authenticatedRequest(HttpMethod.POST, "/internal/api/v1/indexes", wrongClientRoleToken)
         .expectStatus()
         .isForbidden();
-    assertEquals(0, indexOperations.creates.get());
+    verify(indexOperations, never()).createIndexes();
   }
 
   @Test
@@ -506,46 +508,17 @@ class SecurityConfigTest {
     client.get().uri("/api/v1/search/books").exchange().expectStatus().isUnauthorized();
   }
 
-  static class IndexOperations implements CreateIndexUseCase, DeleteIndexUseCase {
-    final AtomicInteger creates = new AtomicInteger();
-    final AtomicInteger deletes = new AtomicInteger();
-
-    @Override
-    public void createIndexes() {
-      creates.incrementAndGet();
-    }
-
-    @Override
-    public void deleteIndexes() {
-      deletes.incrementAndGet();
-    }
-  }
-
   @Configuration(proxyBeanMethods = false)
   @EnableAutoConfiguration
   @EnableWebSecurity
-  @Import(SearchRestRoutes.class)
+  @Import({
+    SearchApiConfiguration.class,
+    SearchHttp.class,
+    BookRestRoutes.class,
+    CatalogRestRoutes.class,
+    IndexAdminRoutes.class
+  })
   static class WebConfig {
-
-    @Bean
-    SearchBookMetadataUseCase metadataSearch() {
-      return query -> List.of();
-    }
-
-    @Bean
-    SearchBookContentUseCase contentSearch() {
-      return query -> List.of();
-    }
-
-    @Bean
-    SearchCatalogUseCase catalogSearch() {
-      return query -> List.of();
-    }
-
-    @Bean
-    IndexOperations indexOperations() {
-      return new IndexOperations();
-    }
 
     @Bean
     RateLimiterRegistry rateLimiterRegistry() {
