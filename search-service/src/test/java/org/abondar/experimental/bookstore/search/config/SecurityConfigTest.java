@@ -13,12 +13,10 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import org.abondar.experimental.bookstore.search.book.adapter.in.api.BookSearchApiAdapter;
+import org.abondar.experimental.bookstore.search.adapter.in.rest.SearchRestRoutes;
 import org.abondar.experimental.bookstore.search.book.application.port.in.SearchBookContentUseCase;
 import org.abondar.experimental.bookstore.search.book.application.port.in.SearchBookMetadataUseCase;
-import org.abondar.experimental.bookstore.search.catalog.adapter.in.api.CatalogApiAdapter;
 import org.abondar.experimental.bookstore.search.catalog.application.port.in.SearchCatalogUseCase;
-import org.abondar.experimental.bookstore.search.index.adapter.in.IndexApiAdapter;
 import org.abondar.experimental.bookstore.search.index.application.port.in.CreateIndexUseCase;
 import org.abondar.experimental.bookstore.search.index.application.port.in.DeleteIndexUseCase;
 import org.junit.jupiter.api.BeforeAll;
@@ -27,13 +25,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
-import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterAutoConfiguration;
-import org.springframework.boot.security.oauth2.server.resource.autoconfigure.servlet.OAuth2ResourceServerAutoConfiguration;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebServerAutoConfiguration;
-import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -46,7 +40,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.images.builder.Transferable;
@@ -523,15 +516,9 @@ class SecurityConfigTest {
   }
 
   @Configuration(proxyBeanMethods = false)
-  @EnableWebMvc
+  @EnableAutoConfiguration
   @EnableWebSecurity
-  @Import({BookSearchApiAdapter.class, CatalogApiAdapter.class, IndexApiAdapter.class})
-  @ImportAutoConfiguration({
-    TomcatServletWebServerAutoConfiguration.class,
-    DispatcherServletAutoConfiguration.class,
-    SecurityFilterAutoConfiguration.class,
-    OAuth2ResourceServerAutoConfiguration.class
-  })
+  @Import(SearchRestRoutes.class)
   static class WebConfig {
 
     @Bean

@@ -3,6 +3,11 @@ ext["httpclient5.version"] = "5.6.4"
 ext["httpcore5.version"] = "5.4.3"
 
 dependencies {
+    implementation(platform("org.apache.camel.springboot:camel-spring-boot-bom:4.20.0"))
+    implementation("org.apache.camel.springboot:camel-spring-boot-starter")
+    implementation("org.apache.camel.springboot:camel-direct-starter")
+    implementation("org.apache.camel.springboot:camel-platform-http-starter")
+    implementation("org.apache.camel.springboot:camel-rest-openapi-starter")
     implementation("org.opensearch.client:opensearch-java:3.10.0")
     testImplementation("org.testcontainers:testcontainers-kafka")
 
@@ -11,6 +16,12 @@ dependencies {
             because("Fix CVE-2026-9563 in the OpenSearch client's transitive JSON parser")
         }
     }
+}
+
+openApiGenerate {
+    // Camel registers HTTP endpoints from the specification at startup.
+    globalProperties.set([models: "", supportingFiles: "false",
+                          modelDocs: "false", modelTests: "false"])
 }
 
 bootBuildImage {

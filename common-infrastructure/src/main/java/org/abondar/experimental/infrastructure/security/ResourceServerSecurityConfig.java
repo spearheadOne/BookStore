@@ -5,8 +5,10 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
@@ -30,6 +32,12 @@ public class ResourceServerSecurityConfig {
       HttpSecurity http,
       ApiRateLimitFilter rateLimitFilter,
       @Qualifier("servicePublicPaths") ObjectProvider<String[]> servicePublicPaths,
+      @Qualifier("serviceAuthorization")
+          ObjectProvider<
+                  Customizer<
+                      AuthorizeHttpRequestsConfigurer<HttpSecurity>
+                          .AuthorizationManagerRequestMatcherRegistry>>
+              serviceAuthorization,
       JwtAuthenticationConverter jwtAuthenticationConverter)
       throws Exception {
     var additionalPublicPaths = servicePublicPaths.getIfAvailable(() -> new String[0]);
@@ -43,6 +51,7 @@ public class ResourceServerSecurityConfig {
               if (additionalPublicPaths.length > 0) {
                 auth.requestMatchers(additionalPublicPaths).permitAll();
               }
+              serviceAuthorization.ifAvailable(customizer -> customizer.customize(auth));
               auth.anyRequest().authenticated();
             })
         .oauth2ResourceServer(

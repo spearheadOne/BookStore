@@ -4,32 +4,14 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import org.abondar.experimental.bookstore.search.adapter.in.rest.SearchRestTest;
 import org.abondar.experimental.bookstore.search.index.application.exception.IndexCreationFailedException;
 import org.abondar.experimental.bookstore.search.index.application.exception.IndexDeletionFailedException;
-import org.abondar.experimental.bookstore.search.index.application.port.in.CreateIndexUseCase;
-import org.abondar.experimental.bookstore.search.index.application.port.in.DeleteIndexUseCase;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.web.servlet.client.RestTestClient;
+import org.springframework.http.HttpHeaders;
 
-@ExtendWith(MockitoExtension.class)
-class IndexApiAdapterTest {
-
+class IndexRestTest extends SearchRestTest {
   private static final String PATH = "/internal/api/v1/indexes";
-  @Mock private CreateIndexUseCase createIndexUseCase;
-  @Mock private DeleteIndexUseCase deleteIndexUseCase;
-  private RestTestClient client;
-
-  @BeforeEach
-  void setUp() {
-    client =
-        RestTestClient.bindToController(new IndexApiAdapter(createIndexUseCase, deleteIndexUseCase))
-            .configureServer(server -> server.setControllerAdvice(new IndexApiExceptionHandler()))
-            .build();
-  }
 
   @Test
   void createsIndexes() {
@@ -60,6 +42,25 @@ class IndexApiAdapterTest {
   @Test
   void rejectsUnsupportedMethod() {
     client.get().uri(PATH).exchange().expectStatus().isEqualTo(405);
+    verifyNoInteractions(createIndexUseCase, deleteIndexUseCase);
+  }
+
+  @Test
+  void rejectsAuthenticatedReaderOnIndexWrites() {
+    client
+        .post()
+        .uri(PATH)
+        .header(HttpHeaders.AUTHORIZATION, "Bearer reader-token")
+        .exchange()
+        .expectStatus()
+        .isForbidden();
+    client
+        .delete()
+        .uri(PATH)
+        .header(HttpHeaders.AUTHORIZATION, "Bearer reader-token")
+        .exchange()
+        .expectStatus()
+        .isForbidden();
     verifyNoInteractions(createIndexUseCase, deleteIndexUseCase);
   }
 }

@@ -11,60 +11,16 @@ import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 import org.abondar.experimental.bookstore.adapter.in.generated.searchservice.model.BookSearchResult;
+import org.abondar.experimental.bookstore.search.adapter.in.rest.SearchRestTest;
 import org.abondar.experimental.bookstore.search.book.application.exception.BookSearchException;
 import org.abondar.experimental.bookstore.search.book.application.port.in.BookSearchContentQuery;
 import org.abondar.experimental.bookstore.search.book.application.port.in.BookSearchMetadataQuery;
-import org.abondar.experimental.bookstore.search.book.application.port.in.SearchBookContentUseCase;
-import org.abondar.experimental.bookstore.search.book.application.port.in.SearchBookMetadataUseCase;
 import org.abondar.experimental.bookstore.search.book.domain.BookMetadataDocument;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.aop.framework.ProxyFactory;
-import org.springframework.format.support.DefaultFormattingConversionService;
-import org.springframework.test.web.servlet.client.RestTestClient;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
-import org.springframework.validation.beanvalidation.MethodValidationInterceptor;
 
-@ExtendWith(MockitoExtension.class)
-class BookSearchApiAdapterTest {
-  private static LocalValidatorFactoryBean validator;
-  @Mock private SearchBookMetadataUseCase metadataUseCase;
-  @Mock private SearchBookContentUseCase contentUseCase;
-  private RestTestClient client;
-
-  @BeforeAll
-  static void startValidator() {
-    validator = new LocalValidatorFactoryBean();
-    validator.afterPropertiesSet();
-  }
-
-  @AfterAll
-  static void closeValidator() {
-    validator.close();
-  }
-
-  @BeforeEach
-  void setUp() {
-    var converter = new DefaultFormattingConversionService();
-    converter.addConverter(new BookContentFormatConverter());
-    var proxy = new ProxyFactory(new BookSearchApiAdapter(metadataUseCase, contentUseCase));
-    proxy.setProxyTargetClass(true);
-    proxy.addAdvice(new MethodValidationInterceptor(validator.getValidator()));
-    var mvc =
-        MockMvcBuilders.standaloneSetup(proxy.getProxy())
-            .setControllerAdvice(new BookSearchApiExceptionHandler())
-            .setConversionService(converter)
-            .build();
-    client = RestTestClient.bindTo(mvc).build();
-  }
+class BookSearchRestTest extends SearchRestTest {
 
   @Test
   void metadataEndpointCallsOnlyMetadataAndMapsAllFields() {
