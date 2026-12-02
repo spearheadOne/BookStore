@@ -8,7 +8,7 @@ import org.abondar.experimental.bookstore.search.book.application.port.in.Upsert
 import org.abondar.experimental.bookstore.search.book.application.port.in.UpsertBookMetadataUseCase;
 import org.abondar.experimental.bookstore.search.book.domain.BookContent;
 import org.abondar.experimental.bookstore.search.book.domain.BookMetadataDocument;
-import org.springframework.kafka.annotation.KafkaListener;
+import org.apache.avro.generic.GenericRecord;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -23,45 +23,39 @@ public class BookEventAdapter extends BaseEventAdapter {
 
   private final BookDecoder bookDecoder;
 
-  @KafkaListener(topics = "${topic.book-topic}")
-  public void handleBookEvents(byte[] event) throws IOException {
-    var genericRecord = decodeEvent(event, bookDecoder);
+  public GenericRecord decode(byte[] payload) throws IOException {
+    return decodeEvent(payload, bookDecoder);
+  }
 
-    var bookId = genericRecord.get("bookId").toString();
+  public void upsertMetadata(GenericRecord record) {
+    var book =
+        new BookMetadataDocument(
+            record.get("bookId").toString(),
+            record.get("isbn").toString(),
+            record.get("title").toString(),
+            nullableText(record, "description"),
+            nullableText(record, "catalogId"));
+    upsertBookMetadataUseCase.upsertBookMetadata(book);
+  }
 
-    switch (genericRecord.getSchema().getName()) {
-      case "BookMetadataUpserted" -> {
-        var isbn = genericRecord.get("isbn").toString();
-        var title = genericRecord.get("title").toString();
-        var description =
-            genericRecord.get("description") == null
-                ? null
-                : genericRecord.get("description").toString();
-        var catalogId =
-            genericRecord.get("catalogId") == null
-                ? null
-                : genericRecord.get("catalogId").toString();
+  public void upsertContent(GenericRecord record) {
+    var content =
+        new BookContent(
+            record.get("bookId").toString(),
+            record.get("format").toString(),
+            record.get("storageKey").toString(),
+            record.get("contentType").toString(),
+            nullableText(record, "originalFilename"),
+            Long.parseLong(record.get("sizeBytes").toString()));
+    upsertBookContentUseCase.upsertBookContent(content);
+  }
 
-        var book = new BookMetadataDocument(bookId, isbn, title, description, catalogId);
+  public void delete(GenericRecord record) {
+    deleteBookUseCase.deleteBook(record.get("bookId").toString());
+  }
 
-        upsertBookMetadataUseCase.upsertBookMetadata(book);
-      }
-      case "BookDeleted" -> deleteBookUseCase.deleteBook(bookId);
-      case "BookContentAvailable" -> {
-        var format = genericRecord.get("format").toString();
-        var storageKey = genericRecord.get("storageKey").toString();
-        var contentType = genericRecord.get("contentType").toString();
-        var originalFileName =
-            genericRecord.get("originalFilename") == null
-                ? null
-                : genericRecord.get("originalFilename").toString();
-        var sizeBytes = Long.parseLong(genericRecord.get("sizeBytes").toString());
-        var bookContent =
-            new BookContent(bookId, format, storageKey, contentType, originalFileName, sizeBytes);
-
-        upsertBookContentUseCase.upsertBookContent(bookContent);
-      }
-      default -> throw new IllegalArgumentException("Unsupported book event");
-    }
+  private static String nullableText(GenericRecord record, String field) {
+    var value = record.get(field);
+    return value == null ? null : value.toString();
   }
 }

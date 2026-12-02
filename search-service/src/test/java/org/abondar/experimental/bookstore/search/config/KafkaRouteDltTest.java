@@ -6,8 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -21,12 +24,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.abondar.experimental.bookstore.events.avro.BookContentAvailable;
 import org.abondar.experimental.bookstore.events.avro.BookContentFormat;
 import org.abondar.experimental.bookstore.events.avro.BookMetadataUpserted;
+import org.abondar.experimental.bookstore.search.adapter.in.event.SearchEventRoutes;
 import org.abondar.experimental.bookstore.search.book.adapter.in.event.BookDecoder;
 import org.abondar.experimental.bookstore.search.book.adapter.in.event.BookEventAdapter;
 import org.abondar.experimental.bookstore.search.book.application.exception.BookContentEventException;
@@ -34,12 +36,18 @@ import org.abondar.experimental.bookstore.search.book.application.exception.Book
 import org.abondar.experimental.bookstore.search.book.application.port.in.DeleteBookUseCase;
 import org.abondar.experimental.bookstore.search.book.application.port.in.UpsertBookContentUseCase;
 import org.abondar.experimental.bookstore.search.book.application.port.in.UpsertBookMetadataUseCase;
+import org.abondar.experimental.bookstore.search.catalog.adapter.in.event.CatalogDecoder;
+import org.abondar.experimental.bookstore.search.catalog.adapter.in.event.CatalogEventAdapter;
 import org.abondar.experimental.bookstore.search.catalog.application.exception.CatalogEventException;
+import org.abondar.experimental.bookstore.search.catalog.application.port.in.DeleteCatalogUseCase;
+import org.abondar.experimental.bookstore.search.catalog.application.port.in.UpsertCatalogUseCase;
+import org.apache.camel.impl.DefaultCamelContext;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -59,21 +67,21 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.listener.DefaultErrorHandler;
-import org.springframework.kafka.listener.RetryListener;
 import org.springframework.kafka.support.KafkaHeaders;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
 
 @Testcontainers(disabledWithoutDocker = true)
-class KafkaListenerDltTest {
+class KafkaRouteDltTest {
+  private static final byte[] EVENT_HEADER = {10, 20, 30};
 
   @Container
   static final KafkaContainer kafka =
       new KafkaContainer("apache/kafka:4.3.2").withEnv("KAFKA_AUTO_CREATE_TOPICS_ENABLE", "false");
 
   private AnnotationConfigApplicationContext context;
+  private DefaultCamelContext camel;
   private Admin admin;
   private KafkaTemplate<String, byte[]> template;
   private UpsertBookMetadataUseCase upsert;
@@ -82,18 +90,15 @@ class KafkaListenerDltTest {
   private String topic;
   private String dlt;
   private String group;
-  private final List<Integer> attempts = new CopyOnWriteArrayList<>();
-  private CountDownLatch recoveryFailed;
 
   @BeforeEach
   void setUp() throws Exception {
     topic = "book-events-" + UUID.randomUUID();
     dlt = topic + ".DLT";
     group = "search-test-" + UUID.randomUUID();
-    attempts.clear();
-    recoveryFailed = new CountDownLatch(1);
     admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
     createTopic(topic);
+    createTopic(topic + "-catalog");
     upsert = mock(UpsertBookMetadataUseCase.class);
     delete = mock(DeleteBookUseCase.class);
     contentUpsert = mock(UpsertBookContentUseCase.class);
@@ -110,14 +115,12 @@ class KafkaListenerDltTest {
                     Map.entry("spring.kafka.bootstrap-servers", kafka.getBootstrapServers()),
                     Map.entry("spring.kafka.consumer.group-id", group),
                     Map.entry("spring.kafka.consumer.auto-offset-reset", "earliest"),
-                    Map.entry("spring.kafka.consumer.enable-auto-commit", "false"),
                     Map.entry(
                         "spring.kafka.consumer.key-deserializer",
                         StringDeserializer.class.getName()),
                     Map.entry(
                         "spring.kafka.consumer.value-deserializer",
                         ByteArrayDeserializer.class.getName()),
-                    Map.entry("spring.kafka.listener.ack-mode", "record"),
                     Map.entry(
                         "spring.kafka.producer.key-serializer",
                         "org.apache.kafka.common.serialization.StringSerializer"),
@@ -130,35 +133,28 @@ class KafkaListenerDltTest {
                     Map.entry("spring.kafka.producer.properties.request.timeout.ms", "500"),
                     Map.entry("spring.kafka.producer.properties.delivery.timeout.ms", "1500"))));
     context.registerBean(
-        TopicProperties.class, () -> new TopicProperties(topic, "unused", ".DLT", 25L, 3L));
+        TopicProperties.class,
+        () -> new TopicProperties(topic, topic + "-catalog", ".DLT", 25L, 3L));
     context.registerBean(UpsertBookMetadataUseCase.class, () -> upsert);
     context.registerBean(DeleteBookUseCase.class, () -> delete);
     context.registerBean(UpsertBookContentUseCase.class, () -> contentUpsert);
+    context.registerBean(UpsertCatalogUseCase.class, () -> mock(UpsertCatalogUseCase.class));
+    context.registerBean(DeleteCatalogUseCase.class, () -> mock(DeleteCatalogUseCase.class));
     context.register(TestConfig.class);
     context.refresh();
     @SuppressWarnings("unchecked")
     var producer = (KafkaTemplate<String, byte[]>) context.getBean(KafkaTemplate.class);
     template = producer;
-    context
-        .getBean(DefaultErrorHandler.class)
-        .setRetryListeners(
-            new RetryListener() {
-              @Override
-              public void failedDelivery(
-                  ConsumerRecord<?, ?> record, Exception exception, int attempt) {
-                attempts.add(attempt);
-              }
-
-              @Override
-              public void recoveryFailed(
-                  ConsumerRecord<?, ?> record, Exception original, Exception failure) {
-                recoveryFailed.countDown();
-              }
-            });
+    camel = new DefaultCamelContext();
+    camel.addRoutes(context.getBean(SearchEventRoutes.class));
+    camel.start();
   }
 
   @AfterEach
   void closeClients() {
+    if (camel != null) {
+      camel.stop();
+    }
     if (context != null) {
       context.close();
     }
@@ -180,7 +176,6 @@ class KafkaListenerDltTest {
     awaitCommitted(offset);
 
     verify(upsert, times(2)).upsertBookMetadata(any());
-    assertEquals(List.of(1), attempts);
     try (var consumer = dltConsumer()) {
       assertTrue(consumer.poll(Duration.ofMillis(500)).isEmpty());
     }
@@ -198,7 +193,6 @@ class KafkaListenerDltTest {
     awaitCommitted(offset);
 
     verify(upsert, times(4)).upsertBookMetadata(any());
-    assertEquals(List.of(1, 2, 3, 4), attempts);
   }
 
   @Test
@@ -212,7 +206,6 @@ class KafkaListenerDltTest {
     awaitCommitted(offset);
 
     verify(upsert).upsertBookMetadata(any());
-    assertEquals(List.of(1), attempts);
   }
 
   @ParameterizedTest
@@ -227,7 +220,6 @@ class KafkaListenerDltTest {
     var offset = send(metadata());
     awaitCommitted(offset);
     verify(upsert, times(2)).upsertBookMetadata(any());
-    assertEquals(List.of(1), attempts);
     try (var consumer = dltConsumer()) {
       assertTrue(consumer.poll(Duration.ofMillis(500)).isEmpty());
     }
@@ -248,7 +240,6 @@ class KafkaListenerDltTest {
     awaitCommitted(offset);
     int deliveries = status == 400 ? 1 : 4;
     verify(upsert, times(deliveries)).upsertBookMetadata(any());
-    assertEquals(status == 400 ? List.of(1) : List.of(1, 2, 3, 4), attempts);
   }
 
   @Test
@@ -262,7 +253,6 @@ class KafkaListenerDltTest {
     assertDlt(payload);
     awaitCommitted(offset);
     verify(contentUpsert).upsertBookContent(any());
-    assertEquals(List.of(1), attempts);
   }
 
   @Test
@@ -276,7 +266,6 @@ class KafkaListenerDltTest {
     assertDlt(payload);
     awaitCommitted(offset);
     verify(contentUpsert, times(4)).upsertBookContent(any());
-    assertEquals(List.of(1, 2, 3, 4), attempts);
   }
 
   private byte[] content() throws IOException {
@@ -306,18 +295,24 @@ class KafkaListenerDltTest {
     assertDlt(payload);
     awaitCommitted(offset);
 
-    assertEquals(List.of(1), attempts);
     verifyNoInteractions(upsert, delete);
   }
 
   @Test
   void failedDltPublicationDoesNotCommitOriginalRecord() throws Exception {
     // DLT deliberately absent and broker auto-creation disabled.
-    doThrow(openSearchFailure(400)).when(upsert).upsertBookMetadata(any());
+    String nextIsbn = "9780134685991";
+    doThrow(openSearchFailure(400))
+        .when(upsert)
+        .upsertBookMetadata(argThat(book -> !nextIsbn.equals(book.isbn())));
     var payload = metadata();
     var offset = send(payload);
+    var nextOffset = send(metadata(nextIsbn));
 
-    assertTrue(recoveryFailed.await(20, TimeUnit.SECONDS), "Expected failed DLT publication");
+    // A permanent 400 has no route retry. A second delivery requires a failed DLT send.
+    await()
+        .atMost(Duration.ofSeconds(25))
+        .untilAsserted(() -> verify(upsert, atLeast(2)).upsertBookMetadata(any()));
     var partition = new TopicPartition(topic, 0);
     var committed =
         admin
@@ -328,19 +323,18 @@ class KafkaListenerDltTest {
     assertTrue(
         committed == null || committed.offset() <= offset,
         "Original record must remain uncommitted when DLT publication fails");
+    verify(upsert, never()).upsertBookMetadata(argThat(book -> nextIsbn.equals(book.isbn())));
 
     createTopic(dlt);
     assertDlt(payload);
-    awaitCommitted(offset);
-    assertTrue(attempts.size() >= 2, "Original record should be redelivered");
+    awaitCommitted(nextOffset);
+    verify(upsert).upsertBookMetadata(argThat(book -> nextIsbn.equals(book.isbn())));
   }
 
   private long send(byte[] payload) throws Exception {
-    return template
-        .send(topic, "book-key", payload)
-        .get(10, TimeUnit.SECONDS)
-        .getRecordMetadata()
-        .offset();
+    var record = new ProducerRecord<>(topic, "book-key", payload);
+    record.headers().add("event-header", EVENT_HEADER);
+    return template.send(record).get(10, TimeUnit.SECONDS).getRecordMetadata().offset();
   }
 
   private void assertDlt(byte[] payload) {
@@ -359,10 +353,16 @@ class KafkaListenerDltTest {
       assertEquals(0, record.partition());
       assertEquals("book-key", record.key());
       assertArrayEquals(payload, record.value());
+      assertArrayEquals(EVENT_HEADER, record.headers().lastHeader("event-header").value());
       assertEquals(
           topic,
           new String(
               record.headers().lastHeader(KafkaHeaders.DLT_ORIGINAL_TOPIC).value(),
+              StandardCharsets.UTF_8));
+      assertEquals(
+          group,
+          new String(
+              record.headers().lastHeader(KafkaHeaders.DLT_ORIGINAL_CONSUMER_GROUP).value(),
               StandardCharsets.UTF_8));
       assertNotNull(record.headers().lastHeader(KafkaHeaders.DLT_EXCEPTION_FQCN));
     }
@@ -407,9 +407,13 @@ class KafkaListenerDltTest {
   }
 
   private byte[] metadata() throws IOException {
+    return metadata("0306406152");
+  }
+
+  private byte[] metadata(String isbn) throws IOException {
     var event =
         new BookMetadataUpserted(
-            UUID.randomUUID(), Instant.now(), UUID.randomUUID(), "0306406152", "Book", null, null);
+            UUID.randomUUID(), Instant.now(), UUID.randomUUID(), isbn, "Book", null, null);
     var buffer = event.toByteBuffer();
     var payload = new byte[buffer.remaining()];
     buffer.get(payload);
@@ -429,7 +433,14 @@ class KafkaListenerDltTest {
   }
 
   @Configuration(proxyBeanMethods = false)
-  @Import({KafkaConfig.class, BookEventAdapter.class, BookDecoder.class})
+  @Import({
+    KafkaConfig.class,
+    SearchEventRoutes.class,
+    BookEventAdapter.class,
+    BookDecoder.class,
+    CatalogEventAdapter.class,
+    CatalogDecoder.class
+  })
   @ImportAutoConfiguration(KafkaAutoConfiguration.class)
   static class TestConfig {}
 }

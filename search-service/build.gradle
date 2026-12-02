@@ -6,6 +6,7 @@ dependencies {
     implementation(platform("org.apache.camel.springboot:camel-spring-boot-bom:4.20.0"))
     implementation("org.apache.camel.springboot:camel-spring-boot-starter")
     implementation("org.apache.camel.springboot:camel-direct-starter")
+    implementation("org.apache.camel.springboot:camel-kafka-starter")
     implementation("org.apache.camel.springboot:camel-platform-http-starter")
     implementation("org.apache.camel.springboot:camel-rest-openapi-starter")
     implementation("org.opensearch.client:opensearch-java:3.10.0")

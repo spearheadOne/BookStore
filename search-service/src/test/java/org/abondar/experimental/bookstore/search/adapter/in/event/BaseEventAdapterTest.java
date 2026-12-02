@@ -33,6 +33,7 @@ import org.abondar.experimental.bookstore.search.config.TopicProperties;
 import org.abondar.experimental.bookstore.search.index.adapter.out.IndexOpenSearchAdapter;
 import org.apache.avro.message.BinaryMessageEncoder;
 import org.apache.avro.specific.SpecificRecordBase;
+import org.apache.camel.impl.DefaultCamelContext;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.TopicPartition;
@@ -78,6 +79,7 @@ public abstract class BaseEventAdapterTest {
           .withStartupTimeout(Duration.ofMinutes(3));
 
   private static AnnotationConfigApplicationContext context;
+  private static DefaultCamelContext camel;
   private static Admin admin;
   private static KafkaTemplate<String, byte[]> template;
   protected static OpenSearchClient client;
@@ -108,14 +110,12 @@ public abstract class BaseEventAdapterTest {
                     Map.entry("spring.kafka.bootstrap-servers", kafka.getBootstrapServers()),
                     Map.entry("spring.kafka.consumer.group-id", GROUP),
                     Map.entry("spring.kafka.consumer.auto-offset-reset", "earliest"),
-                    Map.entry("spring.kafka.consumer.enable-auto-commit", "false"),
                     Map.entry(
                         "spring.kafka.consumer.key-deserializer",
                         "org.apache.kafka.common.serialization.StringDeserializer"),
                     Map.entry(
                         "spring.kafka.consumer.value-deserializer",
                         "org.apache.kafka.common.serialization.ByteArrayDeserializer"),
-                    Map.entry("spring.kafka.listener.ack-mode", "record"),
                     Map.entry(
                         "spring.kafka.producer.key-serializer",
                         "org.apache.kafka.common.serialization.StringSerializer"),
@@ -159,10 +159,16 @@ public abstract class BaseEventAdapterTest {
     @SuppressWarnings("unchecked")
     var producer = (KafkaTemplate<String, byte[]>) context.getBean(KafkaTemplate.class);
     template = producer;
+    camel = new DefaultCamelContext();
+    camel.addRoutes(context.getBean(SearchEventRoutes.class));
+    camel.start();
   }
 
   @AfterAll
   protected static void closeApplicationFlow() {
+    if (camel != null) {
+      camel.stop();
+    }
     if (context != null) {
       context.close();
     }
@@ -195,13 +201,14 @@ public abstract class BaseEventAdapterTest {
                       .get(new TopicPartition(topic, 0));
               assertNotNull(committed);
               assertTrue(
-                  committed.offset() > offset, "Listener must finish processing before assertions");
+                  committed.offset() > offset, "The Kafka route must finish before assertions");
             });
   }
 
   @Configuration(proxyBeanMethods = false)
   @Import({
     KafkaConfig.class,
+    SearchEventRoutes.class,
     OpenSearchConfig.class,
     BookDecoder.class,
     BookEventAdapter.class,

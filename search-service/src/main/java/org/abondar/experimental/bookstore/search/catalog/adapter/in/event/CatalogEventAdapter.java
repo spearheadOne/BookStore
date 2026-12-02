@@ -6,7 +6,7 @@ import org.abondar.experimental.bookstore.search.adapter.in.event.BaseEventAdapt
 import org.abondar.experimental.bookstore.search.catalog.application.domain.CatalogDocument;
 import org.abondar.experimental.bookstore.search.catalog.application.port.in.DeleteCatalogUseCase;
 import org.abondar.experimental.bookstore.search.catalog.application.port.in.UpsertCatalogUseCase;
-import org.springframework.kafka.annotation.KafkaListener;
+import org.apache.avro.generic.GenericRecord;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -19,20 +19,17 @@ public class CatalogEventAdapter extends BaseEventAdapter {
 
   private final CatalogDecoder catalogDecoder;
 
-  @KafkaListener(topics = "${topic.catalog-topic}")
-  public void handleCatalogEvents(byte[] event) throws IOException {
-    var genericRecord = decodeEvent(event, catalogDecoder);
+  public GenericRecord decode(byte[] payload) throws IOException {
+    return decodeEvent(payload, catalogDecoder);
+  }
 
-    var catalogId = genericRecord.get("catalogId").toString();
+  public void upsert(GenericRecord record) {
+    var document =
+        new CatalogDocument(record.get("catalogId").toString(), record.get("name").toString());
+    upsertCatalogUseCase.upsertCatalog(document);
+  }
 
-    switch (genericRecord.getSchema().getName()) {
-      case "CatalogUpserted" -> {
-        var document = new CatalogDocument(catalogId, genericRecord.get("name").toString());
-        upsertCatalogUseCase.upsertCatalog(document);
-      }
-
-      case "CatalogDeleted" -> deleteCatalogUseCase.deleteCatalog(catalogId);
-      default -> throw new IllegalArgumentException("Unsupported catalog event");
-    }
+  public void delete(GenericRecord record) {
+    deleteCatalogUseCase.deleteCatalog(record.get("catalogId").toString());
   }
 }
