@@ -2,11 +2,9 @@ package org.abondar.experimental.bookstore.search.route;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.abondar.experimental.bookstore.search.api.model.BookContentFormat;
-import org.abondar.experimental.bookstore.search.api.model.BookSearchResult;
-import org.abondar.experimental.bookstore.search.api.model.CatalogSearchResult;
 import org.abondar.experimental.bookstore.search.book.model.BookMetadataDocument;
 import org.abondar.experimental.bookstore.search.book.query.BookSearchContentQuery;
 import org.abondar.experimental.bookstore.search.book.query.BookSearchMetadataQuery;
@@ -21,6 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 @RequiredArgsConstructor
 public class SearchHttp {
+  private static final Set<String> CONTENT_FORMATS = Set.of("epub", "rtf", "pdf");
   private static final String HEAD_REQUEST = "searchHeadRequest";
   private final JsonMapper jsonMapper;
 
@@ -40,12 +39,15 @@ public class SearchHttp {
   public void readContentQuery(Exchange exchange) {
     var request = request(exchange);
     var format = request.getParameter("format");
+    if (format != null && !CONTENT_FORMATS.contains(format)) {
+      throw new IllegalArgumentException("Invalid book content format");
+    }
     exchange
         .getMessage()
         .setBody(
             new BookSearchContentQuery(
                 uuid(request.getParameter("bookId")),
-                format == null ? null : BookContentFormat.fromValue(format).getValue(),
+                format,
                 text(request.getParameter("originalFilename")),
                 text(request.getParameter("q")),
                 limit(request)));
@@ -77,14 +79,18 @@ public class SearchHttp {
   }
 
   private static BookSearchResult bookResult(BookMetadataDocument document) {
-    var result =
-        new BookSearchResult(UUID.fromString(document.bookId()), document.isbn(), document.title());
-    result.setDescription(document.description());
-    if (document.catalogId() != null) {
-      result.setCatalogId(UUID.fromString(document.catalogId()));
-    }
-    return result;
+    return new BookSearchResult(
+        UUID.fromString(document.bookId()),
+        document.isbn(),
+        document.title(),
+        document.description(),
+        document.catalogId() == null ? null : UUID.fromString(document.catalogId()));
   }
+
+  private record BookSearchResult(
+      UUID bookId, String isbn, String title, String description, UUID catalogId) {}
+
+  private record CatalogSearchResult(UUID catalogId, String name) {}
 
   private static HttpServletRequest request(Exchange exchange) {
     // Read the servlet parameters so HTTP headers with the same names cannot affect a search.

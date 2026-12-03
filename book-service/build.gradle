@@ -1,4 +1,5 @@
 plugins {
+    id "org.openapi.generator"
     id "org.jooq.jooq-codegen-gradle" version "3.19.32"
 }
 
@@ -17,6 +18,45 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-data-redis-test")
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.testcontainers:testcontainers-kafka")
+}
+
+sourceSets.main.java.srcDir(layout.buildDirectory.dir("generated-src/openapi/src/main/java"))
+
+def generatedApiPackage = "${project.group}.adapter.in.generated.bookservice"
+openApiGenerate {
+    generatorName.set("spring")
+    inputSpec.set(layout.projectDirectory.file("src/main/openapi/openapi.yaml"))
+    outputDir.set(layout.buildDirectory.dir("generated-src/openapi"))
+    apiPackage.set("${generatedApiPackage}.api")
+    modelPackage.set("${generatedApiPackage}.model")
+    invokerPackage.set("${generatedApiPackage}.support")
+    configOptions.set([
+            interfaceOnly        : "true",
+            skipDefaultInterface : "true",
+            useSpringBoot4       : "true",
+            useJackson3          : "true",
+            annotationLibrary    : "none",
+            documentationProvider: "none",
+            openApiNullable      : "false",
+            useBeanValidation: "true",
+            useTags         : "true",
+            generateBuilders                  : "true",
+            generateJsonIncludeAnnotations    : "false",
+            generateJsonSetterNullsAnnotations: "false"
+    ])
+    globalProperties.set([
+            apis           : "",
+            models         : "",
+            supportingFiles: "false",
+            apiDocs        : "false",
+            modelDocs      : "false",
+            apiTests       : "false",
+            modelTests     : "false"
+    ])
+}
+
+tasks.named("compileJava") {
+    dependsOn(tasks.named("openApiGenerate"))
 }
 
 sourceSets {

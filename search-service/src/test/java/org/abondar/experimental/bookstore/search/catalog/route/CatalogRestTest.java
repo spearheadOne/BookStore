@@ -1,7 +1,5 @@
 package org.abondar.experimental.bookstore.search.catalog.route;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -10,7 +8,6 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.List;
 import java.util.UUID;
-import org.abondar.experimental.bookstore.search.api.model.CatalogSearchResult;
 import org.abondar.experimental.bookstore.search.catalog.CatalogDocument;
 import org.abondar.experimental.bookstore.search.catalog.CatalogSearchQuery;
 import org.abondar.experimental.bookstore.search.catalog.exception.CatalogSearchException;
@@ -18,6 +15,7 @@ import org.abondar.experimental.bookstore.search.route.SearchRestTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.json.JsonCompareMode;
 
 class CatalogRestTest extends SearchRestTest {
 
@@ -28,21 +26,19 @@ class CatalogRestTest extends SearchRestTest {
     when(catalogs.searchCatalogs(query))
         .thenReturn(List.of(new CatalogDocument(id.toString(), "Science Fiction")));
 
-    var response =
-        client
-            .get()
-            .uri("/api/v1/search/catalogs?id=" + id + "&name=Science&limit=5")
-            .exchange()
-            .expectStatus()
-            .isOk()
-            .expectBody(CatalogSearchResult[].class)
-            .returnResult()
-            .getResponseBody();
-
-    assertNotNull(response);
-    assertEquals(1, response.length);
-    assertEquals(id, response[0].getCatalogId());
-    assertEquals("Science Fiction", response[0].getName());
+    client
+        .get()
+        .uri("/api/v1/search/catalogs?id=" + id + "&name=Science&limit=5")
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .json(
+            """
+            [{"catalogId":"%s","name":"Science Fiction"}]
+            """
+                .formatted(id),
+            JsonCompareMode.STRICT);
     verify(catalogs).searchCatalogs(query);
   }
 

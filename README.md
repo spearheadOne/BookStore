@@ -31,9 +31,13 @@ flowchart LR
 | `event-contracts`       | Shared Avro schemas and generated event classes.                                                                                                    |
 | `common-infrastructure` | Shared JWT, rate limiting, Kafka health, Keycloak health, and S3 client and health configuration.                                                   |
 
-The domain defines entities and value objects for books, authors, and catalogs. Application use cases coordinate work
-through ports. REST and Kafka listeners are inbound adapters, and jOOQ, Redis, S3, Kafka producers, and OpenSearch
-supply outbound adapters. The OpenAPI contracts generate the Java API interfaces and DTOs used at the HTTP boundary.
+Bookstore uses a hexagonal architecture. Its book, author, and catalog use cases coordinate domain changes
+through ports. Spring MVC serves the API, and adapters handle jOOQ, Redis, S3, and Kafka publication.
+
+Search uses Apache Camel for HTTP and event processing. Camel registers routes from the OpenAPI contract at
+startup and dispatches by `operationId`. Kafka routes decode Avro events and call Java services for Tika
+extraction and OpenSearch indexing. Search commits Kafka offsets after processing succeeds or the broker
+acknowledges dead-letter publication.
 
 ### Upload to search
 
@@ -64,22 +68,15 @@ sequenceDiagram
 Search is eventually consistent. An upload can succeed before its content appears in search. Full-text search of scanned
 PDFs requires OCR or an embedded text layer.
 
-### Apache Camel alternative
+### Why the services use different approaches
 
-The experimental `camel-alternative` branch uses Apache Camel's contract-first REST DSL for Search's HTTP API and
-Camel Kafka routes for Search's indexing events. It generates Java DTOs from the existing OpenAPI contract and keeps
-the two service deployments, Avro contracts, and existing infrastructure.
-
-| Area | Current design | Camel alternative |
-|---|---|---|
-| HTTP | Generated Spring MVC interfaces call inbound use-case ports. | Camel's contract-first REST DSL registers endpoints from each service's OpenAPI file and dispatches by `operationId`. OpenAPI Generator produces Java DTOs, and Camel routes call concrete services. |
-| Bookstore | Use cases coordinate jOOQ, Redis, S3, and Kafka through outbound ports. | Keep jOOQ transaction and locking code in Java. Use routes for integration such as publishing Avro events to Kafka. Keep Redis cache policy and S3 object naming in Java. |
-| Search | Kafka listeners decode and dispatch Avro events. Spring Kafka handles retries and dead-letter publishing. | Camel Kafka routes decode and dispatch events to Java beans for Tika extraction and OpenSearch operations. Route error handling defines retries and dead-letter publication. |
-| Testing | Unit tests isolate business logic through ports, with integration tests for adapters. | Unit-test domain rules and services. Test route dispatch and recovery separately, and reuse the API and infrastructure tests to check behavior. |
+Bookstore's complexity is in domain rules, database transactions, and content storage. Its ports give those
+use cases explicit boundaries. Search's complexity is in the event flow. Camel puts event dispatch, retries,
+and dead-letter handling in the routes, with indexing and search logic in Java services.
 
 ### Technology stack
 
-- **Application:** Java 25, Spring Boot 4, Spring Security, Spring Actuator, Resilience4j, Gradle Wrapper.
+- **Application:** Java 25, Spring Boot 4, Spring Security, Spring Actuator, Apache Camel (Search), Resilience4j, Gradle Wrapper.
 - **Data:** PostgreSQL, Liquibase, jOOQ, Redis, SeaweedFS (S3 API), OpenSearch.
 - **API and messaging:** OpenAPI Generator, Swagger UI, Kafka, Apache Avro, Apache Tika.
 - **Local infrastructure and tests:** Docker Compose, Kong Gateway, Keycloak, Paketo Buildpacks, JUnit, Mockito,
@@ -145,17 +142,18 @@ Generate jOOQ, OpenAPI, and Avro sources:
   set +a
   ./gradlew :book-service:jooqCodegen
 )
-./gradlew :book-service:openApiGenerate :search-service:openApiGenerate :event-contracts:generateAvro
+./gradlew :book-service:openApiGenerate :event-contracts:generateAvro
 ```
 
 | Generator         | Input                                          | Output                                          |
 |-------------------|------------------------------------------------|-------------------------------------------------|
 | jOOQ              | Migrated PostgreSQL `public` schema            | `book-service/build/generated-src/jooq/main`    |
-| OpenAPI Generator | Each service's `src/main/openapi/openapi.yaml` | Each service's `build/generated-src/openapi`    |
+| OpenAPI Generator | `book-service/src/main/openapi/openapi.yaml`    | `book-service/build/generated-src/openapi`    |
 | Avro              | `event-contracts/src/main/avro`                | `event-contracts/build/generated-src/avro/main` |
 
-OpenAPI and Avro generation are wired into compilation. Run jOOQ generation explicitly on a fresh checkout, after a
-schema change, or after cleaning the build output.
+Bookstore's OpenAPI interfaces and DTOs and the shared Avro events are generated during compilation. Search
+ships its OpenAPI contract as a runtime resource and uses handwritten response records. Run jOOQ generation
+explicitly on a fresh checkout, after a schema change, or after cleaning the build output.
 
 ### 3. Run tests and build
 

@@ -1,7 +1,5 @@
 package org.abondar.experimental.bookstore.search.book.route;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -12,7 +10,6 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.List;
 import java.util.UUID;
-import org.abondar.experimental.bookstore.search.api.model.BookSearchResult;
 import org.abondar.experimental.bookstore.search.book.exception.BookSearchException;
 import org.abondar.experimental.bookstore.search.book.model.BookMetadataDocument;
 import org.abondar.experimental.bookstore.search.book.query.BookSearchContentQuery;
@@ -21,6 +18,7 @@ import org.abondar.experimental.bookstore.search.route.SearchRestTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.json.JsonCompareMode;
 
 class BookSearchRestTest extends SearchRestTest {
 
@@ -35,27 +33,30 @@ class BookSearchRestTest extends SearchRestTest {
         new BookMetadataDocument(
             bookId.toString(), "0306406152", "Java", "Description", catalogId.toString());
     when(books.searchBookMetadata(query)).thenReturn(List.of(book));
-    var response =
-        client
-            .get()
-            .uri(
-                "/api/v1/search/books?bookId="
-                    + bookId
-                    + "&isbn=0306406152&catalogId="
-                    + catalogId
-                    + "&q=Java&limit=10")
-            .exchange()
-            .expectStatus()
-            .isOk()
-            .expectBody(BookSearchResult[].class)
-            .returnResult()
-            .getResponseBody();
-    assertNotNull(response);
-    assertEquals(1, response.length);
-    assertEquals(bookId, response[0].getBookId());
-    assertEquals(catalogId, response[0].getCatalogId());
-    assertEquals("Description", response[0].getDescription());
-    assertEquals("0306406152", response[0].getIsbn());
+    client
+        .get()
+        .uri(
+            "/api/v1/search/books?bookId="
+                + bookId
+                + "&isbn=0306406152&catalogId="
+                + catalogId
+                + "&q=Java&limit=10")
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .json(
+            """
+            [{
+              "bookId": "%s",
+              "isbn": "0306406152",
+              "title": "Java",
+              "description": "Description",
+              "catalogId": "%s"
+            }]
+            """
+                .formatted(bookId, catalogId),
+            JsonCompareMode.STRICT);
     verify(books).searchBookMetadata(query);
     verify(books, never()).searchBookContent(any());
   }
@@ -68,23 +69,28 @@ class BookSearchRestTest extends SearchRestTest {
         .thenReturn(
             List.of(
                 new BookMetadataDocument(bookId.toString(), "0306406152", "Handbook", null, null)));
-    var response =
-        client
-            .get()
-            .uri(
-                "/api/v1/search/books/content?bookId="
-                    + bookId
-                    + "&format=pdf&originalFilename=book.pdf&q=Java&limit=10")
-            .exchange()
-            .expectStatus()
-            .isOk()
-            .expectBody(BookSearchResult[].class)
-            .returnResult()
-            .getResponseBody();
-    assertNotNull(response);
-    assertEquals(1, response.length);
-    assertEquals(bookId, response[0].getBookId());
-    assertEquals("Handbook", response[0].getTitle());
+    client
+        .get()
+        .uri(
+            "/api/v1/search/books/content?bookId="
+                + bookId
+                + "&format=pdf&originalFilename=book.pdf&q=Java&limit=10")
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .json(
+            """
+            [{
+              "bookId": "%s",
+              "isbn": "0306406152",
+              "title": "Handbook",
+              "description": null,
+              "catalogId": null
+            }]
+            """
+                .formatted(bookId),
+            JsonCompareMode.STRICT);
     verify(books).searchBookContent(query);
     verify(books, never()).searchBookMetadata(any());
   }

@@ -20,14 +20,6 @@ dependencies {
     }
 }
 
-openApiGenerate {
-    // Camel registers HTTP endpoints from the specification at startup.
-    cleanupOutput.set(true)
-    modelPackage.set("org.abondar.experimental.bookstore.search.api.model")
-    globalProperties.set([models: "", supportingFiles: "false",
-                          modelDocs: "false", modelTests: "false"])
-}
-
 bootBuildImage {
     imageName = "abondar/bookstore-search-service:${project.version}"
     builder = "paketobuildpacks/builder-noble-java-tiny:latest"
